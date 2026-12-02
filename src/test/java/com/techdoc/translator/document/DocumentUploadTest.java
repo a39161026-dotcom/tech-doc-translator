@@ -48,6 +48,26 @@ class DocumentUploadTest {
     }
 
     @Test
+    void html을_올리면_글자를_뽑아_문단으로_저장한다() throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "page.html", "text/html",
+                "<html><body><h1>Title</h1><p>First paragraph.</p></body></html>".getBytes());
+
+        mockMvc.perform(multipart("/api/documents").file(file))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.segmentCount").value(2));
+    }
+
+    @Test
+    void 깨진_pdf는_400() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "broken.pdf", "application/pdf", "not a pdf".getBytes());
+
+        mockMvc.perform(multipart("/api/documents").file(file))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("FILE_READ_FAILED"));
+    }
+
+    @Test
     void 지원하지_않는_형식은_400() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "a.exe", "application/octet-stream", "x".getBytes());
 

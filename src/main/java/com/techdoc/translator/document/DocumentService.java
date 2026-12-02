@@ -15,7 +15,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -27,7 +26,7 @@ import java.util.UUID;
 @Service
 public class DocumentService {
 
-    private static final List<String> ALLOWED_EXTENSIONS = List.of("txt", "md");
+    private static final List<String> ALLOWED_EXTENSIONS = TextExtractor.SUPPORTED;
 
     private final DocumentRepository documentRepository;
     private final SegmentRepository segmentRepository;
@@ -57,7 +56,7 @@ public class DocumentService {
         String extension = extensionOf(originalFilename);
         if (!ALLOWED_EXTENSIONS.contains(extension)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "UNSUPPORTED_FILE_TYPE",
-                    "지원하지 않는 파일 형식입니다. (txt, md만 가능)");
+                    "지원하지 않는 파일 형식입니다. (txt, md, pdf, docx, html만 가능)");
         }
 
         String text;
@@ -67,9 +66,11 @@ public class DocumentService {
         } catch (IOException e) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "FILE_READ_FAILED", "파일을 읽을 수 없습니다.");
         }
-        text = new String(bytes, StandardCharsets.UTF_8);
-        if (text.startsWith("﻿")) {
-            text = text.substring(1);
+        try {
+            text = TextExtractor.extract(bytes, extension);
+        } catch (IOException | RuntimeException e) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "FILE_READ_FAILED",
+                    "파일에서 글자를 읽을 수 없습니다. 손상되었거나 암호가 걸린 파일일 수 있습니다.");
         }
 
         List<String> paragraphs = SegmentSplitter.split(text);
