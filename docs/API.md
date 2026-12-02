@@ -69,7 +69,7 @@
 
 | 메서드 | 경로 | 설명 |
 | --- | --- | --- |
-| POST | `/api/documents` | 문서 업로드 (`file`: **txt 또는 md, 최대 5MB**, 선택 `title`). 다른 형식은 400 `UNSUPPORTED_FILE_TYPE`, 5MB 초과는 400 `FILE_TOO_LARGE` |
+| POST | `/api/documents` | 문서 업로드 (`file`: **txt, md, pdf, docx, html(htm), 최대 20MB**. pdf·docx·html은 글자를 뽑아 문단으로 나눔(스캔본 PDF는 글자가 없어 400 `NO_CONTENT`), 손상·암호 파일은 400 `FILE_READ_FAILED`, 선택 `title`). 다른 형식은 400 `UNSUPPORTED_FILE_TYPE`, 20MB 초과는 400 `FILE_TOO_LARGE` |
 | GET | `/api/documents` | 내 문서 목록 (최신순) |
 | GET | `/api/documents/{id}` | 문서 상세와 진행 상태 |
 | GET | `/api/documents/{id}/result` | 결과 파일 다운로드 (`type`, `format` 쿼리, 아래 참고) |
