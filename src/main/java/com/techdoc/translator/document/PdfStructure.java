@@ -22,9 +22,12 @@ import java.util.regex.Pattern;
  */
 final class PdfStructure {
 
-    /** 한 줄의 글자 정보. x는 줄 시작, xEnd는 줄 끝, y는 위에서 아래로 커지는 위치. */
+    /**
+     * 한 줄의 글자 정보. x는 줄 시작, xEnd는 줄 끝, y는 위에서 아래로 커지는 위치.
+     * splitText는 가장 큰 단어 간격을 " | "로 바꾼 글(간격이 충분히 클 때만, 아니면 null). 표의 이어지는 행 판단에 쓴다.
+     */
     record Line(String text, double size, boolean mono, boolean bold, boolean table,
-                double x, double xEnd, double y, int page) {}
+                double x, double xEnd, double y, int page, String splitText) {}
 
     private enum Kind { PARAGRAPH, HEADING, LIST, TABLE, CODE }
 
@@ -122,6 +125,9 @@ final class PdfStructure {
             boolean table = false;
             double prevEnd = 0;
             double lineX = 0;
+            double maxGap = 0;
+            double maxGapSize = 0;
+            int maxGapPos = -1;
             for (Word w : words) {
                 TextPosition first = w.positions().get(0);
                 TextPosition last = w.positions().get(w.positions().size() - 1);
@@ -138,13 +144,22 @@ final class PdfStructure {
                         sb.append(" | ");
                         table = true;
                     } else {
+                        if (gap > maxGap) {
+                            maxGap = gap;
+                            maxGapSize = wordSize;
+                            maxGapPos = sb.length();
+                        }
                         sb.append(' ');
                     }
                 }
                 sb.append(w.text());
                 prevEnd = last.getXDirAdj() + last.getWidthDirAdj();
             }
-            lines.add(new Line(sb.toString(), size, mono, bold, table, lineX, prevEnd, curY, page));
+            String split = null;
+            if (!mono && !table && maxGapPos > 0 && maxGap >= 0.6 * maxGapSize) {
+                split = sb.substring(0, maxGapPos) + " | " + sb.substring(maxGapPos + 1);
+            }
+            lines.add(new Line(sb.toString(), size, mono, bold, table, lineX, prevEnd, curY, page, split));
             words.clear();
         }
 
@@ -233,7 +248,14 @@ final class PdfStructure {
             boolean samePage = prev != null && prev.page() == l.page();
             boolean bigGap = samePage
                     && Math.abs(l.y() - prev.y()) > 1.5 * Math.max(prev.size(), l.size());
-            Kind k = classify(l, body);
+            boolean tableRow = b.kind == Kind.TABLE && samePage && l.splitText() != null && !l.mono()
+                    && Math.abs(l.y() - prev.y()) <= 2.2 * Math.max(prev.size(), l.size());
+            if (tableRow) {
+                b.text.append('\n').append(l.splitText());
+                prev = l;
+                continue;
+            }
+            Kind k = classify(l, body, left);
 
             if (k == Kind.CODE) {
                 if (b.kind != Kind.CODE) {
@@ -257,16 +279,21 @@ final class PdfStructure {
                 }
                 b.text.append(l.text());
             } else if (k == Kind.LIST) {
-                if (b.kind != Kind.LIST) {
-                    b.start(Kind.LIST);
-                } else {
-                    b.text.append('\n');
-                }
-                b.text.append(SYMBOL_BULLET.matcher(l.text()).replaceFirst("- "));
-            } else {
-                if (b.kind == Kind.LIST && !bigGap) {
+                boolean symbol = BULLET.matcher(l.text()).matches();
+                boolean wrapped = b.kind == Kind.LIST && !symbol && !bigGap
+                        && prev.xEnd() >= left + 0.85 * width;
+                if (wrapped) {
                     b.text.append(' ').append(l.text());
-                } else if (b.kind == Kind.PARAGRAPH && !bigGap && !endsParagraph(prev, left, width)) {
+                } else {
+                    if (b.kind != Kind.LIST) {
+                        b.start(Kind.LIST);
+                    } else {
+                        b.text.append('\n');
+                    }
+                    b.text.append(symbol ? SYMBOL_BULLET.matcher(l.text()).replaceFirst("- ") : "- " + l.text());
+                }
+            } else {
+                if (b.kind == Kind.PARAGRAPH && !bigGap && !endsParagraph(prev, left, width)) {
                     appendJoined(b.text, l.text());
                 } else {
                     b.start(Kind.PARAGRAPH);
@@ -279,7 +306,7 @@ final class PdfStructure {
         return String.join("\n\n", b.blocks) + "\n\n";
     }
 
-    private static Kind classify(Line l, double body) {
+    private static Kind classify(Line l, double body, double left) {
         if (l.mono()) {
             return Kind.CODE;
         }
@@ -289,7 +316,7 @@ final class PdfStructure {
         if (isHeading(l, body)) {
             return Kind.HEADING;
         }
-        if (BULLET.matcher(l.text()).matches()) {
+        if (BULLET.matcher(l.text()).matches() || l.x() > left + 1.5 * body) {
             return Kind.LIST;
         }
         return Kind.PARAGRAPH;
@@ -297,7 +324,7 @@ final class PdfStructure {
 
     private static boolean isHeading(Line l, double body) {
         String t = l.text();
-        if (l.size() >= body * 1.12 && t.length() <= 150) {
+        if (l.size() >= body * 1.12 && t.length() <= 150 && !t.endsWith(".")) {
             return true;
         }
         return l.bold() && l.size() >= body * 0.95 && t.length() <= 80
