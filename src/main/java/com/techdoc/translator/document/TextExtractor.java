@@ -2,7 +2,6 @@ package com.techdoc.translator.document;
 
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.poi.xwpf.usermodel.IBodyElement;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
@@ -47,40 +46,10 @@ final class TextExtractor {
         return text.startsWith("﻿") ? text.substring(1) : text;
     }
 
-    /** PDF는 문단 정보가 없어서, 줄이 문장 부호로 끝나지 않으면 다음 줄과 이어 붙이는 방식으로 문단을 복원한다. */
+    /** PDF는 글자 크기·글꼴·위치로 제목, 코드, 목록, 표, 문단을 복원한다. */
     private static String fromPdf(byte[] bytes) throws IOException {
         try (PDDocument pdf = Loader.loadPDF(bytes)) {
-            PDFTextStripper stripper = new PDFTextStripper();
-            stripper.setSortByPosition(true);
-            return joinPdfLines(stripper.getText(pdf));
-        }
-    }
-
-    static String joinPdfLines(String raw) {
-        StringBuilder out = new StringBuilder();
-        StringBuilder para = new StringBuilder();
-        for (String line : raw.split("\\R")) {
-            String t = line.strip();
-            if (t.isEmpty()) {
-                flush(para, out);
-                continue;
-            }
-            if (para.length() > 0) {
-                para.append(para.charAt(para.length() - 1) == '-' ? "" : " ");
-            }
-            para.append(t);
-            if (t.matches(".*[.!?:;。]$")) {
-                flush(para, out);
-            }
-        }
-        flush(para, out);
-        return out.toString();
-    }
-
-    private static void flush(StringBuilder para, StringBuilder out) {
-        if (para.length() > 0) {
-            out.append(para).append("\n\n");
-            para.setLength(0);
+            return PdfStructure.extract(pdf);
         }
     }
 
