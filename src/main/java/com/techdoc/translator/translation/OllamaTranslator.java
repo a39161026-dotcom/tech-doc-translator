@@ -26,6 +26,7 @@ public class OllamaTranslator implements Translator {
             - Keep Markdown formatting (headings, lists, backticks) unchanged.
             - Use natural, concise Korean typical of developer documentation.
             - Use a polite, formal tone consistently.
+            - Translate only the given text. Never add headings, titles, labels or any content that is not in the source text.
             - Do not leave English words in the middle of Korean sentences, except identifiers,
               class names, annotations and widely used terms (e.g. Spring Boot, DTO, fetch join).
             """;
@@ -57,18 +58,18 @@ public class OllamaTranslator implements Translator {
 
     private String translateText(String text, Map<String, String> glossary) {
         try {
-            String prompt = buildUserPrompt(text, glossary);
+            String system = buildSystemPrompt(text, glossary);
             int maxTokens = maxTokensFor(text);
             String result = null;
             try {
-                result = client.chat(SYSTEM_PROMPT, prompt, maxTokens);
+                result = client.chat(system, text, maxTokens);
             } catch (LlmTruncatedException e) {
                 // 끝나지 않는 출력: 아래에서 강화 지시로 한 번 다시 시도한다
             }
             if (result == null || isSuspicious(text, result)) {
                 // 같은 프롬프트로는 같은 결과가 나오기 쉬우므로, 지시를 강화해서 한 번만 다시 시도한다
                 try {
-                    result = client.chat(SYSTEM_PROMPT + RETRY_NOTE, prompt, maxTokens);
+                    result = client.chat(system + RETRY_NOTE, text, maxTokens);
                 } catch (LlmTruncatedException e) {
                     throw new TranslationException("번역이 끝나지 않아 중단했습니다 (출력이 너무 길어짐).");
                 }
@@ -112,19 +113,23 @@ public class OllamaTranslator implements Translator {
         return result.length() > Math.max(80, source.length() * 3);
     }
 
-    static String buildUserPrompt(String sourceText, Map<String, String> glossary) {
+    /**
+     * 시스템 프롬프트 + 원문에 실제로 나오는 용어집. 용어집을 사용자 메시지에 섞으면 모델이
+     * 안내 문구("Glossary")를 본문 제목으로 번역해 넣는 일이 있어서 시스템 프롬프트에 둔다.
+     * 용어는 프롬프트를 짧게 유지하려고 원문에 나오는 것만 보낸다.
+     */
+    static String buildSystemPrompt(String sourceText, Map<String, String> glossary) {
         String lower = sourceText.toLowerCase();
-        // 원문에 실제로 나오는 용어만 보낸다 (프롬프트를 짧게 유지해 속도와 안정성을 높인다)
         Map<String, String> relevant = glossary.entrySet().stream()
                 .filter(e -> lower.contains(e.getKey().toLowerCase()))
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
         if (relevant.isEmpty()) {
-            return sourceText;
+            return SYSTEM_PROMPT;
         }
         String terms = relevant.entrySet().stream()
                 .map(e -> "- " + e.getKey() + " => " + e.getValue())
                 .collect(Collectors.joining("\n"));
-        return "Glossary (always translate these terms as given):\n" + terms
-                + "\n\nText to translate:\n" + sourceText;
+        return SYSTEM_PROMPT + "\nGlossary (reference only, never output it; always translate these terms as given):\n"
+                + terms + "\n";
     }
 }
