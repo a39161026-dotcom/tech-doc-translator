@@ -28,12 +28,6 @@ class TextExtractorTest {
     }
 
     @Test
-    void pdf의_줄바꿈은_문장_끝에서만_문단으로_나눈다() {
-        String joined = TextExtractor.joinPdfLines("This sentence is split\nacross two lines.\nNext sentence.\n");
-        assertEquals("This sentence is split across two lines.\n\nNext sentence.\n\n", joined);
-    }
-
-    @Test
     void docx의_제목은_마크다운_제목으로_바뀌고_표는_한_줄씩_나온다() throws Exception {
         byte[] docx;
         try (XWPFDocument doc = new XWPFDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {

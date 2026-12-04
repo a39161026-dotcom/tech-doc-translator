@@ -1,0 +1,110 @@
+package com.techdoc.translator.document;
+
+import com.techdoc.translator.document.PdfStructure.Line;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class PdfStructureTest {
+
+    private static Line text(String t, double size, double y, double xEnd) {
+        return new Line(t, size, false, false, false, 50, xEnd, y, 1, null);
+    }
+
+    private static Line at(String t, double x, double y, double xEnd) {
+        return new Line(t, 12, false, false, false, x, xEnd, y, 1, null);
+    }
+
+    @Test
+    void 큰_글자는_제목으로_분리된다() {
+        List<Line> lines = List.of(
+                text("Getting Started", 26, 50, 300),
+                text("Spring Boot makes it easy", 13, 90, 480),
+                text("to create apps.", 13, 105, 200));
+        assertEquals("# Getting Started\n\nSpring Boot makes it easy to create apps.\n\n",
+                PdfStructure.assemble(lines));
+    }
+
+    @Test
+    void 마침표로_끝나는_줄은_글자가_커도_제목이_아니다() {
+        List<Line> lines = List.of(
+                text("Body text line one is here and it is a really long line of text", 12, 50, 500),
+                text("Larger text that ends with a period.", 15, 66, 400));
+        assertEquals("Body text line one is here and it is a really long line of text Larger text that ends with a period.\n\n",
+                PdfStructure.assemble(lines));
+    }
+
+    @Test
+    void 고정폭_글꼴_줄은_코드_블록으로_묶이고_들여쓰기가_유지된다() {
+        List<Line> lines = List.of(
+                text("Run this code.", 12, 50, 150),
+                new Line("public void run() {", 10, true, false, false, 60, 200, 80, 1, null),
+                new Line("go();", 10, true, false, false, 72, 120, 92, 1, null),
+                new Line("}", 10, true, false, false, 60, 66, 104, 1, null));
+        assertEquals("Run this code.\n\n```\npublic void run() {\n  go();\n}\n```\n\n",
+                PdfStructure.assemble(lines));
+    }
+
+    @Test
+    void 글머리_기호가_있는_목록과_표는_줄을_유지한다() {
+        List<Line> lines = List.of(
+                text("• First item", 12, 50, 150),
+                text("• Second item", 12, 65, 160),
+                new Line("Key | Value", 12, false, false, true, 50, 200, 120, 1, null),
+                new Line("a | b", 12, false, false, true, 50, 200, 140, 1, null));
+        assertEquals("- First item\n- Second item\n\nKey | Value\na | b\n\n",
+                PdfStructure.assemble(lines));
+    }
+
+    @Test
+    void 기호_없이_들여쓴_줄은_항목마다_목록이_된다() {
+        List<Line> lines = List.of(
+                at("Intro line.", 50, 50, 300),
+                at("Java 17 or later", 80, 80, 200),
+                at("Gradle 8 or Maven 3.9", 80, 95, 230),
+                at("IntelliJ IDEA", 80, 110, 180));
+        assertEquals("Intro line.\n\n- Java 17 or later\n- Gradle 8 or Maven 3.9\n- IntelliJ IDEA\n\n",
+                PdfStructure.assemble(lines));
+    }
+
+    @Test
+    void 들여쓴_줄이_오른쪽_끝까지_차면_앞_항목의_이어지는_줄이다() {
+        List<Line> lines = List.of(
+                at("Body paragraph that spans the full width of the page", 50, 50, 500),
+                at("A long item that wraps onto the next line of text", 80, 90, 495),
+                at("because it is long.", 80, 105, 190));
+        assertEquals("Body paragraph that spans the full width of the page\n\n"
+                        + "- A long item that wraps onto the next line of text because it is long.\n\n",
+                PdfStructure.assemble(lines));
+    }
+
+    @Test
+    void 표_다음_줄은_간격이_좁아도_행으로_이어진다() {
+        List<Line> lines = List.of(
+                new Line("Property | Description", 12, false, false, true, 50, 300, 50, 1, null),
+                new Line("server.port The port.", 12, false, false, false, 50, 300, 74, 1,
+                        "server.port | The port."));
+        assertEquals("Property | Description\nserver.port | The port.\n\n",
+                PdfStructure.assemble(lines));
+    }
+
+    @Test
+    void 짧은_마지막_줄은_문단을_끝낸다() {
+        List<Line> lines = List.of(
+                text("This is a long line that wraps", 12, 50, 500),
+                text("and ends here.", 12, 65, 150),
+                text("A new paragraph starts", 12, 80, 500));
+        assertEquals("This is a long line that wraps and ends here.\n\nA new paragraph starts\n\n",
+                PdfStructure.assemble(lines));
+    }
+
+    @Test
+    void 쪽_번호_줄은_버린다() {
+        List<Line> lines = List.of(
+                text("Body text.", 12, 50, 500),
+                text("3", 12, 700, 60));
+        assertEquals("Body text.\n\n", PdfStructure.assemble(lines));
+    }
+}
