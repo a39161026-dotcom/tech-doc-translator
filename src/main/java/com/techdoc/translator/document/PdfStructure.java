@@ -156,7 +156,7 @@ final class PdfStructure {
                 prevEnd = last.getXDirAdj() + last.getWidthDirAdj();
             }
             String split = null;
-            if (!mono && !table && maxGapPos > 0 && maxGap >= 0.6 * maxGapSize) {
+            if (!mono && !table && maxGapPos > 0 && maxGap >= 0.4 * maxGapSize) {
                 split = sb.substring(0, maxGapPos) + " | " + sb.substring(maxGapPos + 1);
             }
             lines.add(new Line(sb.toString(), size, mono, bold, table, lineX, prevEnd, curY, page, split));
