@@ -33,17 +33,20 @@ public class DocumentService {
     private final CurrentMemberProvider currentMember;
     private final DocumentAccess documentAccess;
     private final Path uploadDir;
+    private final boolean storeFiles;
 
     public DocumentService(DocumentRepository documentRepository,
                            SegmentRepository segmentRepository,
                            CurrentMemberProvider currentMember,
                            DocumentAccess documentAccess,
-                           @Value("${app.upload-dir:uploads}") String uploadDir) {
+                           @Value("${app.upload-dir:uploads}") String uploadDir,
+                           @Value("${app.store-files:true}") boolean storeFiles) {
         this.documentRepository = documentRepository;
         this.segmentRepository = segmentRepository;
         this.currentMember = currentMember;
         this.documentAccess = documentAccess;
         this.uploadDir = Paths.get(uploadDir);
+        this.storeFiles = storeFiles;
     }
 
     @Transactional
@@ -157,7 +160,11 @@ public class DocumentService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "DOCUMENT_NOT_FOUND", "문서를 찾을 수 없습니다."));
     }
 
+    /** app.store-files=false면 원본을 디스크에 저장하지 않는다(경로는 null). 원본은 번역에 다시 쓰이지 않는다. */
     private String store(byte[] bytes, String extension) {
+        if (!storeFiles) {
+            return null;
+        }
         try {
             Files.createDirectories(uploadDir);
             Path target = uploadDir.resolve(UUID.randomUUID() + "." + extension);

@@ -28,6 +28,7 @@ llm:
 
 app:
   upload-dir: uploads
+  store-files: true   # false면 업로드 원본과 결과 사본을 디스크에 쓰지 않는다(재시작 시 파일이 사라지는 서버용). 번역·다운로드는 DB 내용으로 동작한다
   auth:
     enabled: false   # true면 로그인(JWT)이 필요하다. 프론트에 로그인 화면이 생기면 켠다
     jwt-secret: ${JWT_SECRET:dev-only-secret-change-me-dev-only-secret-change-me}   # 실제 사용 시 환경 변수로 바꾼다
