@@ -38,16 +38,19 @@ public class ResultService {
     private final DocumentRepository documentRepository;
     private final SegmentRepository segmentRepository;
     private final Path resultDir;
+    private final boolean storeFiles;
     private final DocumentAccess documentAccess;
 
     public ResultService(DocumentRepository documentRepository,
                          SegmentRepository segmentRepository,
                          DocumentAccess documentAccess,
-                         @Value("${app.upload-dir:uploads}") String uploadDir) {
+                         @Value("${app.upload-dir:uploads}") String uploadDir,
+                         @Value("${app.store-files:true}") boolean storeFiles) {
         this.documentRepository = documentRepository;
         this.segmentRepository = segmentRepository;
         this.documentAccess = documentAccess;
         this.resultDir = Paths.get(uploadDir, "results");
+        this.storeFiles = storeFiles;
     }
 
     @Transactional
@@ -157,6 +160,9 @@ public class ResultService {
     }
 
     private String save(String name, String ext, byte[] bytes) {
+        if (!storeFiles) {
+            return null;
+        }
         try {
             Files.createDirectories(resultDir);
             Path target = resultDir.resolve(name + "." + ext);
