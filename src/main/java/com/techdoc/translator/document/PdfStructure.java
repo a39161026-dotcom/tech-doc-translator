@@ -9,7 +9,9 @@ import org.apache.pdfbox.text.TextPosition;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -25,9 +27,18 @@ final class PdfStructure {
     /**
      * 한 줄의 글자 정보. x는 줄 시작, xEnd는 줄 끝, y는 위에서 아래로 커지는 위치.
      * splitText는 가장 큰 단어 간격을 " | "로 바꾼 글(간격이 충분히 클 때만, 아니면 null). 표의 이어지는 행 판단에 쓴다.
+     * weakText는 글자 크기 1배 이상 벌어진 간격을 모두 " | "로 바꾼 글(없으면 null). 표 바로 옆 줄일 때만 이 글을 쓴다.
      */
     record Line(String text, double size, boolean mono, boolean bold, boolean table,
-                double x, double xEnd, double y, int page, String splitText) {}
+                double x, double xEnd, double y, int page, String splitText, String weakText) {
+        Line(String text, double size, boolean mono, boolean bold, boolean table,
+             double x, double xEnd, double y, int page, String splitText) {
+            this(text, size, mono, bold, table, x, xEnd, y, page, splitText, null);
+        }
+    }
+
+    /** 2단 편집 구간의 한 줄이 속한 단. index 0은 한 단(전체 폭), 1은 왼쪽 단, 2는 오른쪽 단. */
+    private record Col(int index, double left, double width) {}
 
     private enum Kind { PARAGRAPH, HEADING, LIST, TABLE, CODE }
 
@@ -122,6 +133,8 @@ final class PdfStructure {
             boolean bold = total > 0 && boldChars * 10 >= total * 9;
 
             StringBuilder sb = new StringBuilder();
+            StringBuilder weak = new StringBuilder();
+            boolean weakFound = false;
             boolean table = false;
             double prevEnd = 0;
             double lineX = 0;
@@ -139,9 +152,12 @@ final class PdfStructure {
                     double gap = startX - prevEnd;
                     if (mono) {
                         long spaces = Math.max(1, Math.round(gap / (0.6 * wordSize)));
-                        sb.append(" ".repeat((int) Math.min(spaces, 40)));
+                        String pad = " ".repeat((int) Math.min(spaces, 40));
+                        sb.append(pad);
+                        weak.append(pad);
                     } else if (gap > 2.0 * wordSize) {
                         sb.append(" | ");
+                        weak.append(" | ");
                         table = true;
                     } else {
                         if (gap > maxGap) {
@@ -150,16 +166,24 @@ final class PdfStructure {
                             maxGapPos = sb.length();
                         }
                         sb.append(' ');
+                        if (gap >= 1.0 * wordSize) {
+                            weak.append(" | ");
+                            weakFound = true;
+                        } else {
+                            weak.append(' ');
+                        }
                     }
                 }
                 sb.append(w.text());
+                weak.append(w.text());
                 prevEnd = last.getXDirAdj() + last.getWidthDirAdj();
             }
             String split = null;
             if (!mono && !table && maxGapPos > 0 && maxGap >= 0.4 * maxGapSize) {
                 split = sb.substring(0, maxGapPos) + " | " + sb.substring(maxGapPos + 1);
             }
-            lines.add(new Line(sb.toString(), size, mono, bold, table, lineX, prevEnd, curY, page, split));
+            String weakText = !mono && weakFound ? weak.toString() : null;
+            lines.add(new Line(sb.toString(), size, mono, bold, table, lineX, prevEnd, curY, page, split, weakText));
             words.clear();
         }
 
@@ -227,7 +251,7 @@ final class PdfStructure {
     }
 
     static String assemble(List<Line> raw) {
-        List<Line> lines = dropPageNumbers(raw);
+        List<Line> lines = promoteWeakTableRows(dropPageNumbers(raw));
         if (lines.isEmpty()) {
             return "";
         }
@@ -241,21 +265,28 @@ final class PdfStructure {
             }
         }
         double width = right - left;
+        Col[] cols = columns(lines, body, left, width);
 
         Builder b = new Builder();
         Line prev = null;
-        for (Line l : lines) {
+        Col prevCol = cols[0];
+        for (int i = 0; i < lines.size(); i++) {
+            Line l = lines.get(i);
+            Col c = cols[i];
             boolean samePage = prev != null && prev.page() == l.page();
-            boolean bigGap = samePage
+            // 왼쪽 단 끝에서 오른쪽 단 시작으로 넘어갈 때는 위로 되돌아가므로 간격으로 문단을 나누지 않는다
+            boolean columnSwitch = samePage && prevCol.index() == 1 && c.index() == 2;
+            boolean bigGap = samePage && !columnSwitch
                     && Math.abs(l.y() - prev.y()) > 1.5 * Math.max(prev.size(), l.size());
             boolean tableRow = b.kind == Kind.TABLE && samePage && l.splitText() != null && !l.mono()
                     && Math.abs(l.y() - prev.y()) <= 2.2 * Math.max(prev.size(), l.size());
             if (tableRow) {
                 b.text.append('\n').append(l.splitText());
                 prev = l;
+                prevCol = c;
                 continue;
             }
-            Kind k = classify(l, body, left);
+            Kind k = classify(l, body, c.left());
 
             if (k == Kind.CODE) {
                 if (b.kind != Kind.CODE) {
@@ -281,7 +312,7 @@ final class PdfStructure {
             } else if (k == Kind.LIST) {
                 boolean symbol = BULLET.matcher(l.text()).matches();
                 boolean wrapped = b.kind == Kind.LIST && !symbol && !bigGap
-                        && prev.xEnd() >= left + 0.85 * width;
+                        && prev.xEnd() >= prevCol.left() + 0.85 * prevCol.width();
                 if (wrapped) {
                     b.text.append(' ').append(l.text());
                 } else {
@@ -293,7 +324,8 @@ final class PdfStructure {
                     b.text.append(symbol ? SYMBOL_BULLET.matcher(l.text()).replaceFirst("- ") : "- " + l.text());
                 }
             } else {
-                if (b.kind == Kind.PARAGRAPH && !bigGap && !endsParagraph(prev, left, width)) {
+                if (b.kind == Kind.PARAGRAPH && !bigGap
+                        && !endsParagraph(prev, prevCol.left(), prevCol.width())) {
                     appendJoined(b.text, l.text());
                 } else {
                     b.start(Kind.PARAGRAPH);
@@ -301,9 +333,128 @@ final class PdfStructure {
                 }
             }
             prev = l;
+            prevCol = c;
         }
         b.flush();
         return String.join("\n\n", b.blocks) + "\n\n";
+    }
+
+    /** 표의 바로 위·아래 줄은 글자 크기 1배 이상 벌어진 간격도 열 구분으로 본다(열 폭이 달라 간격이 작아진 칸 보정). */
+    private static List<Line> promoteWeakTableRows(List<Line> in) {
+        List<Line> out = new ArrayList<>(in);
+        for (int i = 1; i < out.size(); i++) {
+            promoteIfNextToTable(out, i, i - 1);
+        }
+        for (int i = out.size() - 2; i >= 0; i--) {
+            promoteIfNextToTable(out, i, i + 1);
+        }
+        return out;
+    }
+
+    private static void promoteIfNextToTable(List<Line> lines, int i, int neighbor) {
+        Line l = lines.get(i);
+        Line n = lines.get(neighbor);
+        if (l.mono() || l.weakText() == null || !n.table() || n.page() != l.page()) {
+            return;
+        }
+        if (Math.abs(l.y() - n.y()) > 2.6 * Math.max(l.size(), n.size())) {
+            return;
+        }
+        lines.set(i, new Line(l.weakText(), l.size(), false, l.bold(), true,
+                l.x(), l.xEnd(), l.y(), l.page(), null, null));
+    }
+
+    /** 페이지마다 2단 편집 구간을 찾아 줄이 어느 단에 속하는지 정한다. 찾지 못하면 모두 한 단으로 본다. */
+    private static Col[] columns(List<Line> lines, double body, double left, double width) {
+        Col[] cols = new Col[lines.size()];
+        Arrays.fill(cols, new Col(0, left, width));
+        Map<Integer, List<Integer>> byPage = new LinkedHashMap<>();
+        for (int i = 0; i < lines.size(); i++) {
+            Line l = lines.get(i);
+            if (l.mono() || l.table() || isHeading(l, body)) {
+                continue;
+            }
+            byPage.computeIfAbsent(l.page(), k -> new ArrayList<>()).add(i);
+        }
+        for (List<Integer> idx : byPage.values()) {
+            markColumns(lines, idx, cols);
+        }
+        return cols;
+    }
+
+    private static void markColumns(List<Line> lines, List<Integer> idx, Col[] cols) {
+        double pl = Double.MAX_VALUE;
+        double pr = 0;
+        for (int i : idx) {
+            pl = Math.min(pl, lines.get(i).x());
+            pr = Math.max(pr, lines.get(i).xEnd());
+        }
+        double pw = pr - pl;
+        if (idx.size() < 4 || pw <= 0) {
+            return;
+        }
+        // 오른쪽 단의 시작 위치: 페이지 폭의 40% 이후에서 시작하는 줄 가운데 시작 위치가 같은 줄이 가장 많은 값
+        double xr = -1;
+        int best = 0;
+        for (int i : idx) {
+            double x = lines.get(i).x();
+            if (x < pl + 0.4 * pw) {
+                continue;
+            }
+            int count = 0;
+            for (int j : idx) {
+                if (Math.abs(lines.get(j).x() - x) <= 3) {
+                    count++;
+                }
+            }
+            if (count > best) {
+                best = count;
+                xr = x;
+            }
+        }
+        if (best < 2) {
+            return;
+        }
+        int rightCount = 0;
+        int leftCount = 0;
+        double rightEnd = 0;
+        double leftEnd = 0;
+        double minY = Double.MAX_VALUE;
+        double maxY = -Double.MAX_VALUE;
+        for (int i : idx) {
+            Line l = lines.get(i);
+            boolean inColumn = false;
+            if (Math.abs(l.x() - xr) <= 3) {
+                rightCount++;
+                rightEnd = Math.max(rightEnd, l.xEnd());
+                inColumn = true;
+            } else if (Math.abs(l.x() - pl) <= 3 && l.xEnd() <= xr - 2) {
+                leftCount++;
+                leftEnd = Math.max(leftEnd, l.xEnd());
+                inColumn = true;
+            }
+            if (inColumn) {
+                minY = Math.min(minY, l.y());
+                maxY = Math.max(maxY, l.y());
+            }
+        }
+        // 오른쪽 단은 페이지 오른쪽 끝까지 닿아야 하고, 양쪽 단 모두 두 줄 이상이어야 2단으로 본다
+        if (rightCount < 2 || leftCount < 2 || rightEnd < pr - 0.08 * pw) {
+            return;
+        }
+        Col leftCol = new Col(1, pl, leftEnd - pl);
+        Col rightCol = new Col(2, xr, rightEnd - xr);
+        for (int i : idx) {
+            Line l = lines.get(i);
+            if (l.y() < minY - 1 || l.y() > maxY + 1) {
+                continue;
+            }
+            if (l.x() >= xr - 3) {
+                cols[i] = rightCol;
+            } else if (l.xEnd() <= leftEnd + 1) {
+                cols[i] = leftCol;
+            }
+        }
     }
 
     private static Kind classify(Line l, double body, double left) {
