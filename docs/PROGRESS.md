@@ -192,7 +192,7 @@ qwen2.5:3b (Ollama, CPU 전용 PC)로 앱에서 업로드 → 번역 → 요약(
 
 필요한 작업·확인 (미확인 포함)
 - 업로드 원본·결과 사본은 읽는 곳이 없어 재시작으로 사라져도 동작은 같음(12/6 코드 확인). 배포 서버에서는 `app.store-files=false`로 저장을 끄면 됨 (PR #59)
-- Neon 연결 확인 완료 (12/7, 성헌 PC): 환경변수 `DB_URL`(`jdbc:postgresql://<직접 연결 호스트>/neondb?sslmode=require`), `DB_USERNAME`, `DB_PASSWORD`와 `--spring.profiles.active=local,postgres`로 기동, 테이블 자동 생성, 문서 업로드(16문단) 저장, 재시작 후 목록 유지(성헌 확인). 코드 변경 없음. 주의: 학교·집 Wi-Fi가 5432 포트를 막으면 접속 시간 초과(성헌 Wi-Fi가 그랬고 핫스팟은 됨). Postgres 18과 드라이버 42.7.4 조합은 이번 기동에서 문제 없었으나 번역·요약 전체 흐름은 아직 Neon에서 시험하지 않음
+- Neon 연결 확인 완료 (12/7, 성헌 PC): 환경변수 `DB_URL`(`jdbc:postgresql://<직접 연결 호스트>/neondb?sslmode=require`), `DB_USERNAME`, `DB_PASSWORD`와 `--spring.profiles.active=local,postgres`로 기동, 테이블 자동 생성, 문서 업로드(16문단) 저장, 재시작 후 목록 유지(성헌 확인). 코드 변경 없음. 주의: 학교·집 Wi-Fi가 5432 포트를 막으면 접속 시간 초과(성헌 Wi-Fi가 그랬고 핫스팟은 됨). Postgres 18과 드라이버 42.7.4 조합은 문제 없었음. 12/7 저녁 핫스팟에서 번역(16문단 모두 DONE, 실패 0)과 SHORT 요약(DONE)까지 Neon에서 확인(시험 PDF 1개, EXAONE, 소요 시간은 재지 못함). 번역 중 Wi-Fi로 바뀌어 5432가 막히면 Neon 연결이 끊겨 500 오류(성헌 PC에서 실제 발생, 핫스팟으로 복구). 환경변수는 창마다 따로라 새 창에서는 다시 설정해야 함
 - 프론트(Paperly) 배포본에서 백엔드 주소를 지정하는 방법: 김대희 확인
 - GitHub Pages는 https라 백엔드도 https여야 하고, `app.cors.allowed-origins`·구글 JS 원본에 Pages 주소 추가
 - 모델: 무료 조건에서는 EXAONE 3.5 7.8B 유지, 긴 문서는 조각 요약 후 재요약과 `num_ctx` 설정으로 대응. 성헌 PC는 NVIDIA GPU 없음(CPU 전용), RAM은 미확인
