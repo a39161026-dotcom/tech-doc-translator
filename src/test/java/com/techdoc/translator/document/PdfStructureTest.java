@@ -107,4 +107,50 @@ class PdfStructureTest {
                 text("3", 12, 700, 60));
         assertEquals("Body text.\n\n", PdfStructure.assemble(lines));
     }
+
+    @Test
+    void 표_옆_줄은_열_간격이_작아도_열로_나뉜다() {
+        List<Line> lines = List.of(
+                new Line("Name | Purpose | Default", 10, false, false, true, 50, 300, 100, 1, null),
+                new Line("@Cacheable Stores the result | Skips the method", 10, false, false, true, 50, 300, 121.5, 1,
+                        null, "@Cacheable | Stores the result | Skips the method"),
+                new Line("@Caching | Groups several | Applies", 10, false, false, true, 50, 300, 143, 1, null));
+        assertEquals("Name | Purpose | Default\n@Cacheable | Stores the result | Skips the method\n"
+                        + "@Caching | Groups several | Applies\n\n",
+                PdfStructure.assemble(lines));
+    }
+
+    @Test
+    void 표와_떨어진_줄은_간격이_커도_표_행이_되지_않는다() {
+        List<Line> lines = List.of(
+                new Line("Body one two three.", 10, false, false, false, 50, 400, 50, 1, null, "Body one | two three."),
+                new Line("Key | Value", 10, false, false, true, 50, 300, 200, 1, null));
+        assertEquals("Body one two three.\n\nKey | Value\n\n", PdfStructure.assemble(lines));
+    }
+
+    @Test
+    void 두_단_문단은_왼쪽_단에서_오른쪽_단으로_이어지고_목록이_되지_않는다() {
+        List<Line> lines = List.of(
+                new Line("A cache is only useful when the hit ratio is high.", 12, false, false, false, 50, 250, 100, 1, null),
+                new Line("Monitor hit and miss counts before and after the", 12, false, false, false, 50, 248, 114, 1, null),
+                new Line("change, remove the cache if the numbers", 12, false, false, false, 50, 240, 128, 1, null),
+                new Line("do not improve. Large objects use memory", 12, false, false, false, 300, 500, 100, 1, null),
+                new Line("and time, so cache small values first.", 12, false, false, false, 300, 430, 114, 1, null));
+        assertEquals("A cache is only useful when the hit ratio is high. Monitor hit and miss counts before and after the "
+                        + "change, remove the cache if the numbers do not improve. Large objects use memory "
+                        + "and time, so cache small values first.\n\n",
+                PdfStructure.assemble(lines));
+    }
+
+    @Test
+    void 두_단에서_문장이_끝난_단의_마지막_줄은_문단을_나눈다() {
+        List<Line> lines = List.of(
+                new Line("Left column first paragraph runs for a while here.", 12, false, false, false, 50, 250, 100, 1, null),
+                new Line("and it ends here.", 12, false, false, false, 50, 150, 114, 1, null),
+                new Line("Right column starts a new paragraph that is long.", 12, false, false, false, 300, 500, 100, 1, null),
+                new Line("And it ends here too.", 12, false, false, false, 300, 420, 114, 1, null));
+        assertEquals("Left column first paragraph runs for a while here. and it ends here.\n\n"
+                        + "Right column starts a new paragraph that is long. And it ends here too.\n\n",
+                PdfStructure.assemble(lines));
+    }
 }
