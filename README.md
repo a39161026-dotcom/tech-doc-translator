@@ -13,3 +13,8 @@
 
 ## 실행
 JDK 17 이상. `./gradlew bootRun` (초기에는 H2 인메모리 DB 사용, `application.yml`).
+
+DB 선택 (프로필, Ollama 번역은 `local` 프로필):
+- 기본: H2 메모리. 서버를 끄면 데이터가 사라진다.
+- `--spring.profiles.active=local,h2file`: H2 파일(`./data/techdoc`). 네트워크 없이 데이터가 남는다.
+- `--spring.profiles.active=local,postgres`: PostgreSQL(Neon 등). 환경 변수 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` 필요, DB 포트(5432)가 열린 네트워크에서만 접속된다.
