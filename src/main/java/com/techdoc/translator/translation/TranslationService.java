@@ -31,7 +31,7 @@ public class TranslationService {
 
     /** 참고문헌 제목(예: "### REFERENCES", "## 5. Bibliography"). 이 뒤의 문단은 번역하지 않고 원문 그대로 둔다. */
     private static final Pattern REFERENCES_HEADING = Pattern.compile(
-            "^#{1,6}\\s*(\\d+\\.?\\s*)?(references?|bibliography|works\\s+cited|literature\\s+cited|참고\\s*문헌)\\s*:?$",
+            "^#{1,6}\\s*(\\d+\\.?\\s*)?(references?|bibliography|works\\s+cited|literature\\s+cited|참고\\s*문헌)$",
             Pattern.CASE_INSENSITIVE);
 
     private final DocumentRepository documentRepository;

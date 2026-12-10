@@ -21,6 +21,8 @@ class ReferencesHeadingTest {
         assertFalse(TranslationService.isReferencesHeading("References are listed below."));
         assertFalse(TranslationService.isReferencesHeading("### References and notes on method"));
         assertFalse(TranslationService.isReferencesHeading("REFERENCES"));
+        // 논문 표지의 "### Reference:"(인용 안내)는 참고문헌 목록이 아니다
+        assertFalse(TranslationService.isReferencesHeading("### Reference:"));
         assertFalse(TranslationService.isReferencesHeading("## 4. CONCLUSION"));
         assertFalse(TranslationService.isReferencesHeading(null));
     }
