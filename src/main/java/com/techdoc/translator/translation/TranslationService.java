@@ -22,11 +22,17 @@ import org.springframework.stereotype.Service;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 @Service
 public class TranslationService {
 
     private static final Logger log = LoggerFactory.getLogger(TranslationService.class);
+
+    /** 참고문헌 제목(예: "### REFERENCES", "## 5. Bibliography"). 이 뒤의 문단은 번역하지 않고 원문 그대로 둔다. */
+    private static final Pattern REFERENCES_HEADING = Pattern.compile(
+            "^#{1,6}\\s*(\\d+\\.?\\s*)?(references?|bibliography|works\\s+cited|literature\\s+cited|참고\\s*문헌)\\s*:?$",
+            Pattern.CASE_INSENSITIVE);
 
     private final DocumentRepository documentRepository;
     private final SegmentRepository segmentRepository;
@@ -108,7 +114,16 @@ public class TranslationService {
         try {
             Map<String, String> glossary = loadGlossary(documentId);
             List<Segment> segments = segmentRepository.findByDocumentIdOrderBySeq(documentId);
+            boolean inReferences = false;
             for (Segment segment : segments) {
+                boolean referencesHeading = isReferencesHeading(segment.getSourceText());
+                if (inReferences && segment.getStatus() != SegmentStatus.DONE) {
+                    // 참고문헌 목록은 영어 서지 정보라 번역 가치가 낮고 시간만 오래 걸리므로 원문 그대로 둔다
+                    segment.complete(segment.getSourceText());
+                    segmentRepository.save(segment);
+                    continue;
+                }
+                inReferences = inReferences || referencesHeading;
                 if (segment.getStatus() == SegmentStatus.DONE) {
                     continue;
                 }
@@ -137,6 +152,10 @@ public class TranslationService {
         if (chainSummary) {
             summaryService.runStarted(documentId, autoSummary);
         }
+    }
+
+    static boolean isReferencesHeading(String sourceText) {
+        return sourceText != null && REFERENCES_HEADING.matcher(sourceText.strip()).matches();
     }
 
     /** 문서 주인의 용어집을 (원어 -> 번역어) 맵으로 만든다. */
