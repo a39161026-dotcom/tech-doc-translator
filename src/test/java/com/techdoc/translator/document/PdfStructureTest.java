@@ -217,4 +217,20 @@ class PdfStructureTest {
         org.junit.jupiter.api.Assertions.assertTrue(out.contains("12"), out);
         org.junit.jupiter.api.Assertions.assertTrue(out.contains("15"), out);
     }
+
+    @Test
+    void 표지처럼_한두_쪽의_여백이_달라도_본문이_목록으로_바뀌지_않는다() {
+        java.util.List<Line> lines = new java.util.ArrayList<>();
+        lines.add(new Line("Cover page title text", 12, false, false, false, 6, 300, 100, 1, null));
+        lines.add(new Line("Cover page reference line", 12, false, false, false, 6, 300, 120, 1, null));
+        for (int page = 2; page <= 3; page++) {
+            lines.add(new Line("Body line one is long enough to reach the right edge of the page text",
+                    12, false, false, false, 70.8, 540, 100, page, null));
+            lines.add(new Line("body line two ends the paragraph here.",
+                    12, false, false, false, 70.8, 300, 115, page, null));
+        }
+        String out = PdfStructure.assemble(lines);
+        org.junit.jupiter.api.Assertions.assertFalse(out.contains("- "), out);
+        org.junit.jupiter.api.Assertions.assertTrue(out.contains("Body line one is long enough"), out);
+    }
 }

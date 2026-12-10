@@ -96,6 +96,16 @@ final class PdfStructure {
             if (text == null || text.isBlank() || positions == null || positions.isEmpty()) {
                 return;
             }
+            // PDFBox는 같은 높이의 글자를 한 줄로 묶는다. 왼쪽 여백의 줄 번호가 본문 줄 끝에 붙어 오면
+            // 글자 위치가 뒤로 되감기므로, 거기서 잘라 번호를 별도 줄로 분리한다.
+            int cut = backwardJump(positions);
+            if (cut > 0) {
+                List<TextPosition> head = positions.subList(0, cut);
+                List<TextPosition> tail = positions.subList(cut, positions.size());
+                writeString(textOf(head), head);
+                writeString(textOf(tail), tail);
+                return;
+            }
             TextPosition first = positions.get(0);
             TextPosition last = positions.get(positions.size() - 1);
             double size = first.getFontSizeInPt();
@@ -110,6 +120,25 @@ final class PdfStructure {
             }
             words.add(new Word(text, positions));
             lastEnd = last.getXDirAdj() + last.getWidthDirAdj();
+        }
+
+        private static int backwardJump(List<TextPosition> positions) {
+            for (int i = 1; i < positions.size(); i++) {
+                TextPosition prev = positions.get(i - 1);
+                TextPosition cur = positions.get(i);
+                if (cur.getXDirAdj() < prev.getXDirAdj() + prev.getWidthDirAdj() - cur.getFontSizeInPt()) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        private static String textOf(List<TextPosition> positions) {
+            StringBuilder sb = new StringBuilder();
+            for (TextPosition tp : positions) {
+                sb.append(tp.getUnicode());
+            }
+            return sb.toString();
         }
 
         private void flushLine() {
@@ -259,14 +288,19 @@ final class PdfStructure {
             return "";
         }
         double body = bodySize(lines);
-        double left = Double.MAX_VALUE;
+        // 왼쪽 기준선은 쪽마다 가장 왼쪽 글자 위치를 구한 뒤 그 중앙값을 쓴다.
+        // 표지처럼 한두 쪽만 여백이 다르면 전체 최솟값이 끌려가 본문이 전부 들여쓴 목록으로 분류되기 때문이다.
+        Map<Integer, Double> pageLeft = new LinkedHashMap<>();
         double right = 0;
         for (Line l : lines) {
             if (!l.mono()) {
-                left = Math.min(left, l.x());
+                pageLeft.merge(l.page(), l.x(), Math::min);
                 right = Math.max(right, l.xEnd());
             }
         }
+        List<Double> lefts = new ArrayList<>(pageLeft.values());
+        Collections.sort(lefts);
+        double left = lefts.isEmpty() ? Double.MAX_VALUE : lefts.get(lefts.size() / 2);
         double width = right - left;
         Col[] cols = columns(lines, body, left, width);
         // 줄 간격이 글자 크기의 1.6배를 넘는 원고(줄 간격 2배)는 줄마다 문단이 나뉘지 않게 문단 간격 기준을 키운다
