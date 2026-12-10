@@ -10,6 +10,7 @@ import org.apache.pdfbox.text.TextPosition;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -48,6 +49,8 @@ final class PdfStructure {
             Pattern.compile("^[•●▪◦‣∙·*\\-–]\\s+");
     private static final Pattern PAGE_NUMBER =
             Pattern.compile("^(?:Page\\s+)?\\d{1,4}(?:\\s*(?:/|of)\\s*\\d{1,4})?$", Pattern.CASE_INSENSITIVE);
+    /** 논문 원고의 왼쪽 여백에 붙는 줄 번호(1, 2, 3…) 후보. */
+    private static final Pattern LINE_NUMBER = Pattern.compile("^\\d{1,4}$");
     private static final Pattern SENTENCE_END = Pattern.compile(".*[.!?:。]$");
     private static final String[] MONO_NAMES =
             {"mono", "courier", "consolas", "menlo", "typewriter", "fixed", "inconsolata", "lucida console"};
@@ -251,7 +254,7 @@ final class PdfStructure {
     }
 
     static String assemble(List<Line> raw) {
-        List<Line> lines = promoteWeakTableRows(dropPageNumbers(raw));
+        List<Line> lines = promoteWeakTableRows(dropPageNumbers(dropLineNumbers(raw)));
         if (lines.isEmpty()) {
             return "";
         }
@@ -266,6 +269,9 @@ final class PdfStructure {
         }
         double width = right - left;
         Col[] cols = columns(lines, body, left, width);
+        // 줄 간격이 글자 크기의 1.6배를 넘는 원고(줄 간격 2배)는 줄마다 문단이 나뉘지 않게 문단 간격 기준을 키운다
+        double pitch = medianLinePitch(lines);
+        double gapLimitMin = pitch > 1.6 * body ? 1.3 * pitch : 0;
 
         Builder b = new Builder();
         Line prev = null;
@@ -277,7 +283,7 @@ final class PdfStructure {
             // 왼쪽 단 끝에서 오른쪽 단 시작으로 넘어갈 때는 위로 되돌아가므로 간격으로 문단을 나누지 않는다
             boolean columnSwitch = samePage && prevCol.index() == 1 && c.index() == 2;
             boolean bigGap = samePage && !columnSwitch
-                    && Math.abs(l.y() - prev.y()) > 1.5 * Math.max(prev.size(), l.size());
+                    && Math.abs(l.y() - prev.y()) > Math.max(1.5 * Math.max(prev.size(), l.size()), gapLimitMin);
             boolean tableRow = b.kind == Kind.TABLE && samePage && l.splitText() != null && !l.mono()
                     && Math.abs(l.y() - prev.y()) <= 2.2 * Math.max(prev.size(), l.size());
             if (tableRow) {
@@ -542,6 +548,77 @@ final class PdfStructure {
             out.add(l);
         }
         return out;
+    }
+
+    /**
+     * 왼쪽 여백에 줄마다 붙은 번호(숫자만 있는 줄)를 지운다. 번호가 남으면 본문에 섞여 번역이 틀어지고
+     * (예: "provide 60 economically" → "60가지 이상 제공"), 본문 줄이 모두 들여쓴 목록으로 보인다.
+     * 한 쪽에서 숫자만 있는 줄이 5개 이상이고 본문 줄 수의 절반 이상이며, 모두 본문보다 왼쪽에 있을 때만 지운다.
+     */
+    private static List<Line> dropLineNumbers(List<Line> raw) {
+        List<Line> out = new ArrayList<>();
+        int start = 0;
+        while (start < raw.size()) {
+            int end = start;
+            while (end < raw.size() && raw.get(end).page() == raw.get(start).page()) {
+                end++;
+            }
+            out.addAll(withoutLineNumbers(raw.subList(start, end)));
+            start = end;
+        }
+        return out;
+    }
+
+    private static boolean isNumberOnly(Line l) {
+        return !l.mono() && LINE_NUMBER.matcher(l.text().strip()).matches();
+    }
+
+    private static List<Line> withoutLineNumbers(List<Line> page) {
+        List<Double> bodyX = new ArrayList<>();
+        for (Line l : page) {
+            if (!l.mono() && !isNumberOnly(l)) {
+                bodyX.add(l.x());
+            }
+        }
+        if (bodyX.size() < 3) {
+            return page;
+        }
+        Collections.sort(bodyX);
+        double bodyLeft = bodyX.get(bodyX.size() / 2);
+        int count = 0;
+        for (Line l : page) {
+            if (isNumberOnly(l) && l.xEnd() < bodyLeft - 0.5 * l.size()) {
+                count++;
+            }
+        }
+        if (count < 5 || count < bodyX.size() / 2) {
+            return page;
+        }
+        List<Line> kept = new ArrayList<>();
+        for (Line l : page) {
+            if (!(isNumberOnly(l) && l.xEnd() < bodyLeft - 0.5 * l.size())) {
+                kept.add(l);
+            }
+        }
+        return kept;
+    }
+
+    /** 같은 쪽에서 위아래로 이어지는 줄 사이 간격의 중앙값. 줄이 없으면 0. */
+    private static double medianLinePitch(List<Line> lines) {
+        List<Double> gaps = new ArrayList<>();
+        for (int i = 1; i < lines.size(); i++) {
+            Line a = lines.get(i - 1);
+            Line b = lines.get(i);
+            double gap = b.y() - a.y();
+            if (a.page() == b.page() && gap > 0) {
+                gaps.add(gap);
+            }
+        }
+        if (gaps.isEmpty()) {
+            return 0;
+        }
+        Collections.sort(gaps);
+        return gaps.get(gaps.size() / 2);
     }
 
     private static String renderCode(List<Line> code) {
