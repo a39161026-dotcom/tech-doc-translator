@@ -110,4 +110,22 @@ class TranslationFlowTest {
         mockMvc.perform(get("/api/documents/" + id + "/segments"))
                 .andExpect(jsonPath("$[0].translatedText").value("[번역] 의존성 주입 is great."));
     }
+
+    @Test
+    void 참고문헌_제목_뒤의_문단은_번역하지_않고_원문_그대로_둔다() throws Exception {
+        long id = upload("Intro text.\n\n# References\n\n[1] Smith, J. 2020. A paper.\n\n[2] Lee, K. 2021. Another paper.");
+
+        mockMvc.perform(post("/api/documents/" + id + "/translate"))
+                .andExpect(status().isAccepted());
+
+        mockMvc.perform(get("/api/documents/" + id))
+                .andExpect(jsonPath("$.status").value("DONE"))
+                .andExpect(jsonPath("$.segmentCount").value(4))
+                .andExpect(jsonPath("$.doneCount").value(4));
+
+        mockMvc.perform(get("/api/documents/" + id + "/segments"))
+                .andExpect(jsonPath("$[0].translatedText").value("[번역] Intro text."))
+                .andExpect(jsonPath("$[2].translatedText").value("[1] Smith, J. 2020. A paper."))
+                .andExpect(jsonPath("$[3].translatedText").value("[2] Lee, K. 2021. Another paper."));
+    }
 }
