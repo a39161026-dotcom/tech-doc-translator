@@ -72,6 +72,7 @@ final class PdfStructure {
         final List<Line> lines = new ArrayList<>();
         private final List<Word> words = new ArrayList<>();
         private double curY;
+        private double curSize;
         private double lastEnd;
         private int page;
 
@@ -111,12 +112,17 @@ final class PdfStructure {
             double size = first.getFontSizeInPt();
             double y = first.getYDirAdj();
             double x = first.getXDirAdj();
+            // 위·아래 첨자(NH4+, N2O 등)는 글자가 작고 기준선에서 벗어나므로,
+            // 줄 안에서 가장 큰 글자 크기를 기준으로 같은 줄인지 판단한다.
             if (!words.isEmpty()
-                    && (Math.abs(y - curY) > Math.max(2.0, 0.5 * size) || x < lastEnd - size)) {
+                    && (Math.abs(y - curY) > Math.max(2.0, 0.5 * Math.max(size, curSize)) || x < lastEnd - size)) {
                 flushLine();
             }
             if (words.isEmpty()) {
                 curY = y;
+                curSize = size;
+            } else {
+                curSize = Math.max(curSize, size);
             }
             words.add(new Word(text, positions));
             lastEnd = last.getXDirAdj() + last.getWidthDirAdj();
