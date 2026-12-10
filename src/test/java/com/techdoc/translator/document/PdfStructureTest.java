@@ -153,4 +153,68 @@ class PdfStructureTest {
                         + "Right column starts a new paragraph that is long. And it ends here too.\n\n",
                 PdfStructure.assemble(lines));
     }
+
+    /** 줄 간격 20.7, 글자 크기 12인 원고. 본문은 x=70, 줄 번호는 왼쪽 여백(x=43~55)에 따로 한 줄씩 온다. */
+    private static List<Line> numberedManuscript(String[] texts, double lastEnd, int firstNumber) {
+        java.util.List<Line> lines = new java.util.ArrayList<>();
+        for (int i = 0; i < texts.length; i++) {
+            double y = 72.8 + 20.7 * i;
+            double end = i == texts.length - 1 ? lastEnd : 543;
+            lines.add(new Line(texts[i], 12, false, false, false, 70.8, end, y, 1, null));
+            lines.add(new Line(String.valueOf(firstNumber + i), 12, false, false, false, 43, 55, y + 0.8, 1, null));
+        }
+        return lines;
+    }
+
+    @Test
+    void 왼쪽_여백의_줄_번호는_지우고_줄_간격이_넓어도_문단으로_잇는다() {
+        String[] texts = {
+                "in regions with intensive livestock production managing the",
+                "environmental impact of manure is a critical challenge and",
+                "this study evaluates the effectiveness of integrating process",
+                "intensification measures into the treatment of piggery manure",
+                "to mitigate nitrogen surplus issues in the region of Flanders",
+                "where the research investigates three key interventions at",
+                "full scale using steady state mass balances for nitrogen and",
+                "phosphorus to assess the impact of these strategies."};
+        String expected = String.join(" ", texts) + "\n\n";
+        assertEquals(expected, PdfStructure.assemble(numberedManuscript(texts, 300, 43)));
+    }
+
+    @Test
+    void 줄_번호만_있는_빈_줄도_지우고_문단_사이_간격은_유지한다() {
+        java.util.List<Line> lines = new java.util.ArrayList<>(numberedManuscript(new String[] {
+                "first paragraph line one is long enough to reach the edge",
+                "first paragraph line two is long enough to reach the edge",
+                "first paragraph ends here."}, 250, 1));
+        // 빈 줄의 번호만 한 번 더 건너뛰고(y 간격 2배) 둘째 문단
+        double y0 = 72.8 + 20.7 * 4;
+        lines.add(new Line("4", 12, false, false, false, 43, 55, y0 - 20.7 + 0.8, 1, null));
+        for (int i = 0; i < 3; i++) {
+            double y = y0 + 20.7 * i;
+            lines.add(new Line(i < 2 ? "second paragraph line " + i + " is long enough to reach the edge"
+                    : "second paragraph ends here.", 12, false, false, false, 70.8, i < 2 ? 543 : 250, y, 1, null));
+            lines.add(new Line(String.valueOf(5 + i), 12, false, false, false, 43, 55, y + 0.8, 1, null));
+        }
+        assertEquals("first paragraph line one is long enough to reach the edge "
+                        + "first paragraph line two is long enough to reach the edge "
+                        + "first paragraph ends here.\n\n"
+                        + "second paragraph line 0 is long enough to reach the edge "
+                        + "second paragraph line 1 is long enough to reach the edge "
+                        + "second paragraph ends here.\n\n",
+                PdfStructure.assemble(lines));
+    }
+
+    @Test
+    void 본문과_같은_열에_있는_숫자_줄은_줄_번호로_보지_않는다() {
+        java.util.List<Line> lines = new java.util.ArrayList<>();
+        lines.add(at("Values for the first test run are listed below.", 50, 50, 400));
+        for (int i = 0; i < 6; i++) {
+            lines.add(at(String.valueOf(10 + i), 50, 70 + 15 * i, 70));
+        }
+        lines.add(at("Those were all of the values.", 50, 170, 300));
+        String out = PdfStructure.assemble(lines);
+        org.junit.jupiter.api.Assertions.assertTrue(out.contains("12"), out);
+        org.junit.jupiter.api.Assertions.assertTrue(out.contains("15"), out);
+    }
 }
